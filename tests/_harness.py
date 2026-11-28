@@ -24,6 +24,11 @@ from pydantic_ai_harness import Skills
 # Whether the installed harness reads skills at the start of each run (0.52+).
 HARNESS_DISCOVERS_PER_RUN = 'workspace' in inspect.signature(Skills.__init__).parameters
 
+# Whether the installed harness accepts `missing_directories` (0.56+). Its default flipped
+# from 'error' to 'skip' in 0.77; `harness_skills` pins 'error' to match the fail-fast
+# behavior `SkillsCapability` relies on, the same as `capability.py` does.
+HARNESS_SUPPORTS_MISSING_DIRECTORIES = 'missing_directories' in inspect.signature(Skills.__init__).parameters
+
 
 def run_context() -> RunContext[None]:
     """A bare run context, enough for a capability's `for_run`."""
@@ -48,6 +53,8 @@ def harness_skills(directories: str | Path | Sequence[str | Path], **kwargs: Any
         from pydantic_ai.workspaces import LocalWorkspaceBackend
 
         kwargs.setdefault('workspace', LocalWorkspaceBackend(Path.cwd()))
+    if HARNESS_SUPPORTS_MISSING_DIRECTORIES:
+        kwargs.setdefault('missing_directories', 'error')
     return Skills(directories, **kwargs)
 
 

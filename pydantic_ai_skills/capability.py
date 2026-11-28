@@ -52,6 +52,15 @@ _MAX_LISTED_FILES = 50
 #: `workspace=` argument arrived with that change, so its presence identifies the new shape.
 _HARNESS_DISCOVERS_PER_RUN = 'workspace' in inspect.signature(Skills.__init__).parameters
 
+#: harness 0.56 added `missing_directories`, defaulting to `'error'`; 0.77 flipped the
+#: default to `'skip'`. `index_libraries` deliberately lets a non-existent library pass
+#: through uncaught, on the documented assumption that harness itself raises with a better
+#: message -- so this package must keep pinning `'error'` explicitly to fail fast on a
+#: misconfigured path rather than silently run with part of the catalog missing. Older
+#: harness releases without the parameter always behaved this way, so there is nothing to
+#: pin there.
+_HARNESS_SUPPORTS_MISSING_DIRECTORIES = 'missing_directories' in inspect.signature(Skills.__init__).parameters
+
 
 def _normalize(name: str) -> str:
     """NFKC-normalize a skill name, matching how harness compares them."""
@@ -416,6 +425,10 @@ class SkillsCapability(AbstractCapability[AgentDepsT]):
         Registries sync to this machine and the file tools index this machine, so harness is
         pointed at the local filesystem rather than at the run's workspace, which may be a
         remote sandbox, or absent.
+
+        `missing_directories='error'` is pinned explicitly where harness supports it, so a
+        library path that does not exist, is not a directory, or is itself a skill package
+        still fails the run instead of silently narrowing the catalog.
         """
         if not libraries:
             return None
@@ -427,6 +440,8 @@ class SkillsCapability(AbstractCapability[AgentDepsT]):
             # Relative library paths resolve against the directory at construction time, as
             # they did when harness scanned them here.
             options['workspace'] = LocalWorkspaceBackend(Path.cwd())
+        if _HARNESS_SUPPORTS_MISSING_DIRECTORIES:
+            options['missing_directories'] = 'error'
 
         if self.include is not None:
             return Skills[AgentDepsT](libraries, include=sorted((self.include & directory_names) - shadowed), **options)
