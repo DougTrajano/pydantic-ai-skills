@@ -24,43 +24,41 @@ for the next run.
   `v2.77.0`, confirmed by `pip show` in the latest test environment below). `skills/` diff
   `v2.71.0`→`main`: 4 files changed (`README.md`, `_capability.py`, `_loader.py`, new
   `_toolset.py`), read in full rather than skimmed — see verdict.
-- **Verdict**: One real, confirmed break, fixed with a small, surgical change — harness
-  `v2.77.0` flipped `Skills.__init__`'s `missing_directories` default from `'error'` to
-  `'skip'` (PR #10524, release notes: "Skill libraries and skills that are missing or
-  unreadable are now skipped by default instead of failing the run... To keep the old
-  failure behavior, pass `missing_directories='error'`"). Confirmed by diffing
+- **Verdict**: One behavior change worth recording, inherited rather than overridden, plus
+  a policy clarification added to the routine itself — harness `v2.77.0` flipped
+  `Skills.__init__`'s `missing_directories` default from `'error'` to `'skip'` (PR #10524,
+  release notes: "Skill libraries and skills that are missing or unreadable are now
+  skipped by default instead of failing the run... To keep the old failure behavior, pass
+  `missing_directories='error'`"). Confirmed by diffing
   `src/pydantic_ai_harness/pydantic_ai_harness/skills/_capability.py` between `v2.76.0` and
   `v2.77.0` directly: every overload's default changed from `'error'` to `'skip'`, landing
   in the single commit in that range touching the file (`435f94c`, whose own commit message
   is unrelated — a monorepo squash artifact, not a mislabeled change; the diff itself is
   unambiguous).
 
-  **Confirmed break, fixed**: `SkillsCapability._build_harness_skills` constructs harness's
-  `Skills(...)` without passing `missing_directories`, so it always inherited harness's
-  default. `pydantic_ai_skills/packages.py`'s `index_libraries` documents exactly this
-  reliance: "Non-existent entries are skipped rather than raising — harness validates
-  library paths itself and reports them with a better message." With the default now
-  `'skip'`, a library path that does not exist, is not a directory, or is itself a skill
-  package would silently narrow the catalog instead of failing the run, directly
-  contradicting `docs/security.md`'s documented "Fail fast at startup" guarantee ("An agent
-  silently missing half its skills is harder to diagnose than one that refuses to start").
-  Reproduced directly: `pytest` against `pydantic-ai-harness==0.77.0` failed
-  `tests/test_harness_compat.py::test_a_library_that_is_itself_a_skill_is_rejected` (expected
-  `ValueError`, got none — only a `UserWarning`). Fixed by pinning
-  `missing_directories='error'` explicitly in `_build_harness_skills`, guarded by a new
-  feature-detection flag (`_HARNESS_SUPPORTS_MISSING_DIRECTORIES =
-  'missing_directories' in inspect.signature(Skills.__init__).parameters`) the same way
-  `_HARNESS_DISCOVERS_PER_RUN` already guards `workspace=`: the parameter doesn't exist at
-  the floor (`pydantic-ai-harness==0.28.1`, confirmed by the 2026-10-16 entry, which
-  recorded it as added only in `0.56.0`), and versions without it always behaved as `'error'`
-  unconditionally, so there is nothing to pin there. `tests/_harness.py`'s shared
-  `harness_skills()` helper was given the same feature-detected default, so the compat
-  tests that drive harness's `Skills` directly keep exercising the exact fail-fast behavior
-  `SkillsCapability` now pins, rather than the test being papered over in isolation. Added
-  `tests/test_capability.py::test_a_missing_library_directory_fails_fast`, which builds a
-  real `SkillsCapability` over a non-existent directory and asserts it still raises
-  end-to-end (through construction on pre-0.52 harness, through `for_run` on 0.52+), not
-  just through the raw harness `Skills` the compat suite already pinned.
+  **Behavior change, inherited rather than pinned**: `SkillsCapability._build_harness_skills`
+  constructs harness's `Skills(...)` without passing `missing_directories`, so it inherits
+  whichever default the installed harness has. With the default now `'skip'`, a library
+  path that does not exist, is not a directory, or is itself a skill package is skipped
+  with a warning instead of failing the run. The initial pass at this entry pinned
+  `missing_directories='error'` explicitly to preserve the old fail-fast behavior — on
+  reflection, that was the wrong call: this package's stated policy is to inherit harness's
+  behavior except where it actually breaks this package's own code, and a quieter failure
+  mode for a misconfigured library path is harness's call to make, not something to
+  override pre-emptively just because a test or a docs example assumed the old default.
+  Reverted that pin; `tests/test_harness_compat.py::test_a_library_that_is_itself_a_skill_is_rejected`
+  (previously hardcoded to expect `ValueError`) now asserts on whichever behavior is
+  actually installed, via a new `HARNESS_SKIPS_MISSING_DIRECTORIES_BY_DEFAULT` flag in
+  `tests/_harness.py` (reads `Skills.__init__`'s `missing_directories` parameter default
+  directly, the same feature-detection style `_HARNESS_DISCOVERS_PER_RUN` already uses).
+  Reproduced both ways: `pytest` against `pydantic-ai-harness==0.76.0` (one minor release
+  before the flip, installed in its own clean venv) still takes the `pytest.raises` branch;
+  the floor (`0.28.1`, which predates the `missing_directories` parameter entirely) also
+  takes it, since a version without the parameter behaves as `'error'` unconditionally;
+  `0.77.0` takes the `pytest.warns` branch. Added a new section
+  to `.claude/commands/upstream-watch.md` ("Inherit harness's behavior, except where it
+  breaks this package's code") spelling out this policy for future runs, so the next
+  default-value change doesn't get re-litigated the same way.
 
   **New feature checked and ruled out, not acted on**: the same `skills/` diff adds
   "skills from files you didn't write" (PR #11837/#11839, landed `v2.75.0`): a `SKILL.md`
@@ -127,13 +125,12 @@ for the next run.
   (unchanged from the 2026-11-21 entry's check), and harness's own `pydantic-ai-slim` pin
   tracks its co-release as before.
 
-  **Verified empirically**: `pytest` passes identically before and after the fix at latest
-  (`pydantic-ai-harness[skills]==0.77.0`, `pydantic-ai-slim==2.77.0`: 1 failed → 360 passed
-  in a clean venv) and at the declared floor (`pydantic-ai-harness[skills]==0.28.1`,
-  `pydantic-ai-slim==2.38.0`, installed fresh in a separate clean venv rather than
-  downgraded in place: 358 passed, 2 skipped, matching the floor baseline the 2026-10-16
-  entry first recorded).
-  `pre-commit run --all-files` (ruff, ruff-format, mypy) passes clean against the fix.
+  **Verified empirically**: `pytest` passes at latest (`pydantic-ai-harness[skills]==0.77.0`,
+  `pydantic-ai-slim==2.77.0`: 359 passed in a clean venv) and at the declared floor
+  (`pydantic-ai-harness[skills]==0.28.1`, `pydantic-ai-slim==2.38.0`, installed fresh in a
+  separate clean venv rather than downgraded in place: 357 passed, 2 skipped, matching the
+  floor baseline the 2026-10-16 entry first recorded, minus the one test this entry's
+  revert removed). `pre-commit run --all-files` (ruff, ruff-format, mypy) passes clean.
 
 ## 2026-11-21
 

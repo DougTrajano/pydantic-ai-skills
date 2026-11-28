@@ -24,10 +24,15 @@ from pydantic_ai_harness import Skills
 # Whether the installed harness reads skills at the start of each run (0.52+).
 HARNESS_DISCOVERS_PER_RUN = 'workspace' in inspect.signature(Skills.__init__).parameters
 
-# Whether the installed harness accepts `missing_directories` (0.56+). Its default flipped
-# from 'error' to 'skip' in 0.77; `harness_skills` pins 'error' to match the fail-fast
-# behavior `SkillsCapability` relies on, the same as `capability.py` does.
-HARNESS_SUPPORTS_MISSING_DIRECTORIES = 'missing_directories' in inspect.signature(Skills.__init__).parameters
+# Whether the installed harness skips a missing/unreadable library path by default instead
+# of failing the run. harness 0.56 added `missing_directories`, defaulting to `'error'`;
+# 0.77 flipped the default to `'skip'`. This package doesn't pin its own default (it
+# inherits harness's behavior except where it breaks this package's own code), so tests
+# that exercise this path assert on whichever default is actually installed.
+_missing_directories_param = inspect.signature(Skills.__init__).parameters.get('missing_directories')
+HARNESS_SKIPS_MISSING_DIRECTORIES_BY_DEFAULT = (
+    _missing_directories_param is not None and _missing_directories_param.default == 'skip'
+)
 
 
 def run_context() -> RunContext[None]:
@@ -53,8 +58,6 @@ def harness_skills(directories: str | Path | Sequence[str | Path], **kwargs: Any
         from pydantic_ai.workspaces import LocalWorkspaceBackend
 
         kwargs.setdefault('workspace', LocalWorkspaceBackend(Path.cwd()))
-    if HARNESS_SUPPORTS_MISSING_DIRECTORIES:
-        kwargs.setdefault('missing_directories', 'error')
     return Skills(directories, **kwargs)
 
 

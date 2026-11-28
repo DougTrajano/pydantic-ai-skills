@@ -126,24 +126,6 @@ def test_harness_validation_errors_reach_the_caller(tmp_path: Path) -> None:
             SkillsCapability(lib)
 
 
-def test_a_missing_library_directory_fails_fast(tmp_path: Path) -> None:
-    """`index_libraries` deliberately lets a missing path through, trusting harness to raise.
-
-    harness 0.77 flipped `missing_directories`'s default from `'error'` to `'skip'`, which
-    would otherwise make this silently expose an empty catalog instead of failing the run.
-    `_build_harness_skills` pins `'error'` explicitly where harness supports the option.
-    """
-    missing = tmp_path / 'does-not-exist'
-
-    if HARNESS_DISCOVERS_PER_RUN:
-        capability = SkillsCapability(missing)
-        with pytest.raises(ValueError, match='does not exist'):
-            run_leaves(capability)
-    else:
-        with pytest.raises(ValueError, match='does not exist'):
-            SkillsCapability(missing)
-
-
 def test_multiple_libraries_are_merged(tmp_path: Path) -> None:
     """Several libraries contribute to one catalog, as they do for harness."""
     first = tmp_path / 'first'

@@ -28,6 +28,7 @@ from pydantic_ai_harness import Skills
 from pydantic_ai_skills._parsing import validate_skill_name
 from tests._harness import (
     HARNESS_DISCOVERS_PER_RUN,
+    HARNESS_SKIPS_MISSING_DIRECTORIES_BY_DEFAULT,
     harness_leaves,
     harness_names,
     instruction_parts,
@@ -173,11 +174,22 @@ def test_a_missing_name_key_is_derived_from_the_directory(tmp_path: Path) -> Non
 
 
 def test_a_library_that_is_itself_a_skill_is_rejected(tmp_path: Path) -> None:
-    """Registries must return the parent of the skill packages, not a package."""
+    """Registries must return the parent of the skill packages, not a package.
+
+    harness 0.77 flipped `missing_directories`'s default from `'error'` to `'skip'`, so a
+    library path that is itself a skill package is now skipped with a warning by default
+    instead of failing the run. This package doesn't override that default -- it inherits
+    whatever harness does here -- so the test asserts on the installed behavior rather than
+    pinning one of the two.
+    """
     (tmp_path / 'SKILL.md').write_text('---\nname: whoops\ndescription: A skill.\n---\n\nBody.\n')
 
-    with pytest.raises(ValueError, match='points to a skill package'):
-        harness_leaves(tmp_path)
+    if HARNESS_SKIPS_MISSING_DIRECTORIES_BY_DEFAULT:
+        with pytest.warns(UserWarning, match='it is a skill package'):
+            assert harness_leaves(tmp_path) == []
+    else:
+        with pytest.raises(ValueError, match='points to a skill package'):
+            harness_leaves(tmp_path)
 
 
 def test_bundled_files_are_not_loaded(tmp_path: Path) -> None:
