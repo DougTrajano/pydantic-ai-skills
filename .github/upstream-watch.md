@@ -12,6 +12,126 @@ for the next run.
 > dependency from 2026-09 onwards — see `.claude/commands/upstream-watch.md` for the
 > surface to check. Past entries are left as the record of what was known at the time.
 
+## 2026-11-28
+
+- **pydantic/pydantic-ai**: checked through `v2.77.0` (tagged 2026-11-27). Reviewed
+  `v2.71.0`–`v2.77.0`. No `v2.72.0` tag exists on the repo (confirmed with `git ls-remote
+  --tags`: the tag list jumps from `v2.71.0` straight to `v2.73.0`); not investigated
+  further since nothing in this package's surface depends on it, and no `v1.x` backport
+  landed in this window other than `v1.107.11`, which was skipped per this routine's scope.
+  Also checked `main` at commit `e0e2ff9` (2026-11-28).
+- **pydantic-ai-harness**: checked through PyPI `0.77.0` (shipped alongside `pydantic-ai`
+  `v2.77.0`, confirmed by `pip show` in the latest test environment below). `skills/` diff
+  `v2.71.0`→`main`: 4 files changed (`README.md`, `_capability.py`, `_loader.py`, new
+  `_toolset.py`), read in full rather than skimmed — see verdict.
+- **Verdict**: One behavior change worth recording, inherited rather than overridden, plus
+  a policy clarification added to the routine itself — harness `v2.77.0` flipped
+  `Skills.__init__`'s `missing_directories` default from `'error'` to `'skip'` (PR #10524,
+  release notes: "Skill libraries and skills that are missing or unreadable are now
+  skipped by default instead of failing the run... To keep the old failure behavior, pass
+  `missing_directories='error'`"). Confirmed by diffing
+  `src/pydantic_ai_harness/pydantic_ai_harness/skills/_capability.py` between `v2.76.0` and
+  `v2.77.0` directly: every overload's default changed from `'error'` to `'skip'`, landing
+  in the single commit in that range touching the file (`435f94c`, whose own commit message
+  is unrelated — a monorepo squash artifact, not a mislabeled change; the diff itself is
+  unambiguous).
+
+  **Behavior change, inherited rather than pinned**: `SkillsCapability._build_harness_skills`
+  constructs harness's `Skills(...)` without passing `missing_directories`, so it inherits
+  whichever default the installed harness has. With the default now `'skip'`, a library
+  path that does not exist, is not a directory, or is itself a skill package is skipped
+  with a warning instead of failing the run. The initial pass at this entry pinned
+  `missing_directories='error'` explicitly to preserve the old fail-fast behavior — on
+  reflection, that was the wrong call: this package's stated policy is to inherit harness's
+  behavior except where it actually breaks this package's own code, and a quieter failure
+  mode for a misconfigured library path is harness's call to make, not something to
+  override pre-emptively just because a test or a docs example assumed the old default.
+  Reverted that pin; `tests/test_harness_compat.py::test_a_library_that_is_itself_a_skill_is_rejected`
+  (previously hardcoded to expect `ValueError`) now asserts on whichever behavior is
+  actually installed, via a new `HARNESS_SKIPS_MISSING_DIRECTORIES_BY_DEFAULT` flag in
+  `tests/_harness.py` (reads `Skills.__init__`'s `missing_directories` parameter default
+  directly, the same feature-detection style `_HARNESS_DISCOVERS_PER_RUN` already uses).
+  Reproduced both ways: `pytest` against `pydantic-ai-harness==0.76.0` (one minor release
+  before the flip, installed in its own clean venv) still takes the `pytest.raises` branch;
+  the floor (`0.28.1`, which predates the `missing_directories` parameter entirely) also
+  takes it, since a version without the parameter behaves as `'error'` unconditionally;
+  `0.77.0` takes the `pytest.warns` branch. Added a new section
+  to `.claude/commands/upstream-watch.md` ("Inherit harness's behavior, except where it
+  breaks this package's code") spelling out this policy for future runs, so the next
+  default-value change doesn't get re-litigated the same way.
+
+  **New feature checked and ruled out, not acted on**: the same `skills/` diff adds
+  "skills from files you didn't write" (PR #11837/#11839, landed `v2.75.0`): a `SKILL.md`
+  below `'operator'` [authority](https://ai.pydantic.dev/workspaces/#workspace-authority)
+  is now kept out of the model's instructions-based catalog entirely and offered instead
+  through new `list_skills`/`load_skill` tools, so a skill a build pipeline didn't write
+  can't impersonate the operator's own instructions. This sounded like it could silently
+  change how `SkillsCapability`'s leaves reach the model — checked rather than assumed, by
+  reading `Workspace.authority` (`pydantic_ai/workspaces/workspace.py`): a workspace's
+  authority is `'operator'` unless wrapped in `AuthorityWorkspace`, and
+  `_build_harness_skills` always constructs a bare `LocalWorkspaceBackend(Path.cwd())`
+  (never wrapped), which `capability.py`'s own comment already documents as deliberately
+  pointed at the local filesystem rather than at the run's actual workspace. So every skill
+  this package discovers is always at `'operator'` authority, and the new untrusted-skill
+  path is never reached — `_Skill.__init__` (the per-skill leaf `_harness_leaves` rebuilds)
+  is otherwise unchanged in shape (`id`, `description`, `defer_loading`, `instructions`),
+  confirmed by reading the diff directly rather than the PR title alone. Worth a future
+  look only if this package ever lets a caller pass their own workspace instead of a fixed
+  `LocalWorkspaceBackend`; no action now.
+
+  **Everything else reviewed, no action**: `v2.77.0`'s other "Harness" bullet
+  (`pydantic_ai_harness.temporal`/`.dbos`/`.prefect` import paths, `#14981`) and
+  `ConversationStore` backend/rename work (`#10473`) are durable-execution and
+  conversation-store surfaces this package doesn't touch (`grep` for `ConversationStore`,
+  `temporal`, `dbos`, `prefect` in `pydantic_ai_skills/`: no matches). `v2.73.0`–`v2.76.0`
+  carry no `Skills`/`Harness`-headed release-note items at all; the closest candidates in
+  each were read and ruled out: `Agent.override`'s new `capabilities` parameter and
+  `_override_root_capability` tuple shape (`v2.73.0`, `#12551`) is a private `Agent`-level
+  context variable `SkillsCapability` doesn't read; `ComputerUse`/`CDPBrowser` (`v2.74.0`)
+  and `RunContext.submit_output()`/`AnnounceWorkingDirectory` (`v2.75.0`) are unrelated
+  capabilities and a new `RunContext` method this package doesn't call; `ToolUIVisibility`
+  (`v2.76.0`, `#14645`) is a per-tool UI-adapter flag this package's tools don't set.
+
+  **Private-symbol surface (`_function_schema`, `_griffe`, `_utils`,
+  `GenerateToolJsonSchema`) — checked directly against `main`, not release notes**:
+  `_griffe.py` has zero diff `v2.71.0`→`main` (`doc_descriptions`, fixed by the 2026-11-21
+  entry, is untouched again). `_utils.py`'s `is_async_callable`/`run_in_executor` are
+  untouched; its other changes (`get_function_type_hints` gaining an `include_keys`
+  keyword, `enum_member_docstrings` returning `None` instead of `{}` when a class's source
+  can't be read, from a notebook-cell fallback added in `v2.74.0`-area work) are both
+  backward-compatible and neither symbol is one this package imports.
+  `_function_schema.py`'s `function_schema()` keeps the exact signature this package calls
+  with (`function, schema_generator, *, tool_name=None, takes_ctx=None,
+  docstring_format='auto', require_parameter_descriptions=False, attribute_docstrings=True`,
+  confirmed by reading the `def` line directly) — its diff is additive (`FunctionSchema`
+  gained `json_parameter_serializers`/`json_kwargs_serializer`/`dump_json_parameters` for a
+  `Json`-parameter feature this package's call sites don't use). `GenerateToolJsonSchema`
+  (`pydantic_ai.tools`) still exists under the same import path; its only behavior change
+  (`enum_schema` now warns and returns the plain schema, via a new
+  `EnumDocstringsUnavailableWarning`, when an enum's source can't be read for
+  `UseEnumMemberDocstrings`) is internal to a class this package passes as a default
+  `schema_generator` without subclassing or calling its methods directly (confirmed by
+  `grep`: `GenerateToolJsonSchema` appears in `types.py` only as the `gen = schema_generator
+  or GenerateToolJsonSchema` default). `types.py`'s `TYPE_CHECKING`-only
+  `_function_schema.DocstringFormat` re-export is still present in `tools.py` on `main`.
+  `AbstractCapability.apply`/`visit_and_replace`/`get_toolset`,
+  `AbstractToolset.get_toolset`/`for_run`, and `RunContext.active_capability_ids` all have
+  zero diff `v2.71.0`→`main` (confirmed by `git diff` on
+  `capabilities/abstract.py`/`toolsets/abstract.py`/`_run_context.py` and grepping each for
+  the specific method names — no matches outside what's listed here).
+
+  **Version floor**: no bump. `requires-python` is still `>=3.11` on both
+  `pydantic_ai_slim/pyproject.toml` and `src/pydantic_ai_harness/pyproject.toml` on `main`
+  (unchanged from the 2026-11-21 entry's check), and harness's own `pydantic-ai-slim` pin
+  tracks its co-release as before.
+
+  **Verified empirically**: `pytest` passes at latest (`pydantic-ai-harness[skills]==0.77.0`,
+  `pydantic-ai-slim==2.77.0`: 359 passed in a clean venv) and at the declared floor
+  (`pydantic-ai-harness[skills]==0.28.1`, `pydantic-ai-slim==2.38.0`, installed fresh in a
+  separate clean venv rather than downgraded in place: 357 passed, 2 skipped, matching the
+  floor baseline the 2026-10-16 entry first recorded, minus the one test this entry's
+  revert removed). `pre-commit run --all-files` (ruff, ruff-format, mypy) passes clean.
+
 ## 2026-11-21
 
 - **pydantic/pydantic-ai**: checked through `v2.71.0` (tagged 2026-11-19). Reviewed

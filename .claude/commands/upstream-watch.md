@@ -108,6 +108,20 @@ Also relevant on the pydantic-ai side:
   [_toolset.py](../../pydantic_ai_skills/_toolset.py) takes `ctx: RunContext[Any]` first,
   and the `require_loaded` gate reads `ctx.active_capability_ids`.
 
+### 3a½. Inherit harness's behavior, except where it breaks this package's code
+
+This package deliberately does not pin its own defaults for options harness owns (e.g.
+`Skills.__init__`'s `missing_directories`, `duplicate_names`). When a release changes one
+of those defaults, the question is never "should we restore the old behavior" — it's
+"does the new default break something `pydantic_ai_skills` actually relies on." If it
+doesn't (the package still functions correctly, only the diagnostics or a test's own
+assumption changed), update the test to match the new reality and record the change in
+the log; do not add a pinning option to `capability.py` just to preserve how things used
+to work. Only override a harness default when the new one would make this package's own
+code behave incorrectly, not merely differently — e.g. silently violating an invariant
+`AGENTS.md` or a test actually depends on, not just a docs example that reads differently
+than before.
+
 ### 3b. The harness `Skills` surface
 
 Source: `src/pydantic_ai_harness/pydantic_ai_harness/skills/` on `main`
