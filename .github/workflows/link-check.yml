@@ -32,7 +32,15 @@ jobs:
         id: lychee
         uses: lycheeverse/lychee-action@v2
         with:
-          args: "--config lychee.toml --no-progress './**/*.md'"
+          # Links to this repo's own files must stay absolute (mkdocs publishes
+          # docs/ on its own), but GitHub throttles blob/tree pages under a
+          # crawler and answers 503 (#106). Check them against the checkout
+          # instead: a deleted or renamed file still fails, a busy GitHub does not.
+          # Lives here rather than in lychee.toml because it needs the workspace path.
+          args: >-
+            --config lychee.toml --no-progress
+            --remap '(?i)^https://github\.com/dougtrajano/pydantic-ai-skills/(?:blob|tree)/main/([^#?]*)(?:[#?].*)?$ file://${{ github.workspace }}/$1'
+            './**/*.md'
           output: lychee/out.md
           # Report through an issue rather than a red scheduled run, which
           # nobody sees. The step's exit code is read below instead.
