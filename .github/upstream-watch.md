@@ -12,6 +12,88 @@ for the next run.
 > dependency from 2026-09 onwards — see `.claude/commands/upstream-watch.md` for the
 > surface to check. Past entries are left as the record of what was known at the time.
 
+## 2026-12-05
+
+- **pydantic/pydantic-ai**: checked through `v2.79.0` (tagged 2026-12-04). Reviewed
+  `v2.77.0`–`v2.79.0` (two releases: `v2.78.0`, `v2.79.0`). Also checked `main` at commit
+  `5741db0` (2026-12-04), which is two commits ahead of the `v2.79.0` tag (`2f7048f`); the
+  diff below is taken against `main`, a superset of both tagged releases.
+- **pydantic-ai-harness**: checked through PyPI `0.79.0` (shipped alongside `pydantic-ai`
+  `v2.79.0`, confirmed by `pip show` in the latest-release test environment below).
+  `skills/` diff `v2.77.0`→`main`: 3 files changed (`README.md`, `_capability.py`,
+  `_loader.py`); `_toolset.py` and `__init__.py` unchanged. Read in full, not skimmed —
+  see verdict.
+- **Verdict**: No action needed. Diffed the actual source (not just release notes) for
+  every path this routine's §3 names, between `v2.77.0` and `main`:
+
+  **Private-symbol surface** (`tests/test_pydantic_ai_compat.py`'s tripwire):
+  `pydantic_ai/_griffe.py` has zero diff in this window — `doc_descriptions` is untouched.
+  `pydantic_ai/_function_schema.py` changed substantially (PR adding secret-aware
+  `dump_json_parameters`/`_dump_json_argument`, for `SecretStr`/`SecretBytes`/`Secret[T]`
+  tool arguments reaching durable execution — release-noted under "Model errors" for
+  `v2.78.0`/`v2.79.0`'s durable-execution work), but `function_schema()`'s signature and
+  `FunctionSchema`'s existing fields are unchanged; the new fields
+  (`secret_parameter_serializers`, `secret_kwargs_serializer`, `secret_moving_parameters`,
+  `secret_moving_kwargs`) all have defaults, and this package only calls
+  `function_schema(f, schema_generator=..., takes_ctx=..., docstring_format=...,
+  require_parameter_descriptions=False)` ([types.py](../pydantic_ai_skills/types.py)) and
+  reads `.description`/`.takes_ctx`/`.call()` off the result — none of that touches the
+  new secret-handling path. `pydantic_ai/_utils.py` gained new helpers (`acquire_shielded`,
+  `override_now_utc`, `secret_value`, a `globalns` kwarg on `get_function_type_hints`, an
+  escaping change to `format_inlined_text_file`) but `is_async_callable` and
+  `run_in_executor` — the only two symbols [local.py](../pydantic_ai_skills/local.py)
+  imports from it — are both untouched by the diff. `pydantic_ai.tools.GenerateToolJsonSchema`
+  is unaffected; the only diff near it in `tools.py` is a docstring addition for `Tool.__init__`'s
+  new `annotations` parameter.
+
+  **`AbstractCapability`/`AbstractToolset`/`RunContext`**: `pydantic_ai/toolsets/abstract.py`
+  has zero diff in this window. `capabilities/abstract.py` gained a new
+  `durable_unsupported_reason()` hook (replacing the old `_durable_unsupported_reason`
+  ClassVar), `reject_durable_unsupported()`/`durable_container_spec()` module functions, and
+  an `_has_after_model_request` property — all part of the durable-execution work in
+  `v2.78.0`/`v2.79.0`'s "Compatibility notes"; none of it touches `apply()`,
+  `visit_and_replace()`, or `get_toolset()`, the three methods
+  [capability.py](../pydantic_ai_skills/capability.py)'s `SkillsCapability` overrides, and
+  `SkillsCapability` doesn't read `_durable_unsupported_reason` (confirmed:
+  `grep -n durable pydantic_ai_skills/capability.py` matches nothing), so the ClassVar's
+  removal is a non-event here. `_run_context.py` gained `ctx.in_flight`, durable-unit event
+  recording, and call-ordering for enqueued messages — all additive and specific to durable
+  execution and realtime; `active_capability_ids` (what `_toolset.py`'s `require_loaded`
+  reads) is untouched.
+
+  **Harness `Skills` surface**: the only code change in `skills/` this window is
+  `_capability.py`'s `_normalize_collection` (the `include`/`exclude` validator) now calling
+  a newly-exported `normalize_skill_name` instead of inlining NFKC normalization, and
+  `_loader.py` renaming its own private `_normalize_name` to that exported name — behavior-
+  preserving, and neither symbol is one this package imports (it doesn't import from
+  `_loader` at all, per the standing invariant). `Skills.__init__`'s overloads are
+  byte-for-byte unchanged from `v2.77.0`: `directories` positional, `include`/`exclude`
+  keyword-only, same defaults. This settles the "capability constructors in harness are now
+  keyword-only except for their subject" line in the `v2.79.0` release notes for our
+  purposes — `Skills` already matched that shape before this window, so there was nothing
+  for it to change here. The `README.md` diff is wording/doc-only (clarifying the
+  `list_skills`/`load_skill`/`read_skill_file` prose and a Mermaid style class), not a
+  behavior change. `_toolset.py` and `__init__.py` have zero diff. Harness still does not
+  load bundled files or resolve `${SKILL_DIR}` itself (no new code touching that), and still
+  derives a skill's name from its directory the same way `packages.py`/`_parsing.py` mirror.
+
+  **Version floor**: `requires-python` is unchanged (`>=3.11`) in both
+  `pydantic_ai_slim/pyproject.toml` and `src/pydantic_ai_harness/pyproject.toml` on `main`;
+  this package's declared `>=3.10` still resolves correctly. No reason to move the floor.
+
+  **Empirically verified, not just read**: `pip install -e ".[test,git,s3,dev]"` picked up
+  `pydantic-ai-slim==2.79.0` / `pydantic-ai-harness==0.79.0` (latest); `pytest` — 359 passed;
+  `pre-commit run --all-files` (ruff, ruff-format, mypy) — all green. Separately, in a clean
+  venv at the declared floor (`pydantic-ai-harness[skills]==0.28.1`,
+  `pydantic-ai-slim==2.38.0`): `pytest` — 357 passed, 2 skipped (the floor-gated skips the
+  suite already has), 0 failed.
+
+  Nothing in `v2.78.0`/`v2.79.0` touches the Agent Skills surface itself beyond the harness
+  `skills/` diff above — the bulk of both releases is durable-execution (Hatchet backend,
+  Lambda/Absurd/pgtask durable waits, `ctx.in_flight`), Pax/CLI, and model-provider work,
+  none of which this package depends on or could use (out of scope per this routine's own
+  list). No issue filed; nothing to act on.
+
 ## 2026-11-28
 
 - **pydantic/pydantic-ai**: checked through `v2.77.0` (tagged 2026-11-27). Reviewed
