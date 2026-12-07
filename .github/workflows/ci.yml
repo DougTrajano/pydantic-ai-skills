@@ -75,11 +75,18 @@ jobs:
 
       - name: Save PR metadata
         if: matrix.python-version == '3.12' && matrix.deps == 'latest'
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_BASE_REF: ${{ github.event.pull_request.base.ref }}
+          PR_HEAD_REF: ${{ github.event.pull_request.head.ref }}
         run: |
-          echo "PR_NUMBER=${{ github.event.pull_request.number }}" > pr-metadata.env
-          echo "PR_HEAD_SHA=${{ github.event.pull_request.head.sha }}" >> pr-metadata.env
-          echo "PR_BASE_REF=${{ github.event.pull_request.base.ref }}" >> pr-metadata.env
-          echo "PR_HEAD_REF=${{ github.event.pull_request.head.ref }}" >> pr-metadata.env
+          {
+            echo "PR_NUMBER=$PR_NUMBER"
+            echo "PR_HEAD_SHA=$PR_HEAD_SHA"
+            echo "PR_BASE_REF=$PR_BASE_REF"
+            echo "PR_HEAD_REF=$PR_HEAD_REF"
+          } > pr-metadata.env
 
       - name: Upload PR metadata artifact
         if: matrix.python-version == '3.12' && matrix.deps == 'latest'

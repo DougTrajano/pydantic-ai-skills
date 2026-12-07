@@ -48,7 +48,14 @@ jobs:
       - name: Load PR metadata
         id: pr_meta
         run: |
-          if [ -f pr-metadata.env ]; then source pr-metadata.env; fi
+          if [ -f pr-metadata.env ]; then
+            # Parse the file instead of sourcing it: PR_HEAD_REF carries the
+            # branch name of the pull request, which its author chooses.
+            PR_NUMBER=$(sed -n 's/^PR_NUMBER=//p' pr-metadata.env | head -n1)
+            PR_HEAD_SHA=$(sed -n 's/^PR_HEAD_SHA=//p' pr-metadata.env | head -n1)
+            PR_BASE_REF=$(sed -n 's/^PR_BASE_REF=//p' pr-metadata.env | head -n1)
+            PR_HEAD_REF=$(sed -n 's/^PR_HEAD_REF=//p' pr-metadata.env | head -n1)
+          fi
           echo "pr_number=${PR_NUMBER}" >> $GITHUB_OUTPUT
           echo "pr_head_sha=${PR_HEAD_SHA}" >> $GITHUB_OUTPUT
           echo "pr_base_ref=${PR_BASE_REF}" >> $GITHUB_OUTPUT
