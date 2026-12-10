@@ -44,3 +44,13 @@
         members:
             - run
             - close
+
+---
+
+::: pydantic_ai_skills.FlooSandboxScriptExecutor
+    options:
+        show_source: true
+        heading_level: 2
+        members:
+            - run
+            - aclose

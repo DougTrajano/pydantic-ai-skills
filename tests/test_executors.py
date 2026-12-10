@@ -18,6 +18,7 @@ import pytest
 
 from pydantic_ai_skills import (
     CallableSkillScriptExecutor,
+    FlooSandboxScriptExecutor,
     LocalSandboxScriptExecutor,
     LocalSkillScriptExecutor,
     OpenSandboxScriptExecutor,
@@ -27,6 +28,7 @@ from pydantic_ai_skills import (
 from pydantic_ai_skills.local import FileBasedSkillScript
 from pydantic_ai_skills.packages import index_libraries
 from pydantic_ai_skills.sandboxes import (
+    floo as floo_module,
     iter_stageable_dirs,
     iter_stageable_files,
     localsandbox as localsandbox_module,
@@ -414,6 +416,13 @@ def test_opensandbox_reports_missing_extra() -> None:
             opensandbox_module._require_opensandbox()
 
 
+def test_floo_reports_missing_extra() -> None:
+    """Without the SDK installed, the error names the extra that provides it."""
+    with patch.dict('sys.modules', {'floo_sandbox': None}):
+        with pytest.raises(ImportError, match=r'pydantic-ai-skills\[floo\]'):
+            floo_module._require_floo_sandbox()
+
+
 def test_localsandbox_reports_missing_extra() -> None:
     """Without the SDK installed, the error names the extra that provides it."""
     with patch.dict('sys.modules', {'localsandbox': None}):
@@ -452,6 +461,15 @@ async def test_localsandbox_requires_a_uri() -> None:
 async def test_opensandbox_requires_a_uri() -> None:
     """The OpenSandbox executor rejects scripts with no URI."""
     executor = OpenSandboxScriptExecutor()
+    script = _script_without_uri()
+
+    with pytest.raises(ValueError, match='has no URI'):
+        await executor.run(script)
+
+
+async def test_floo_requires_a_uri() -> None:
+    """The Floo executor rejects scripts with no URI."""
+    executor = FlooSandboxScriptExecutor()
     script = _script_without_uri()
 
     with pytest.raises(ValueError, match='has no URI'):
@@ -596,6 +614,85 @@ async def test_opensandbox_run_stages_and_executes(
     assert sandbox.opts.working_directory == '/workspace/skills/scripts'
     assert output == 'hello\n\n\nStderr:\nwarned'
     assert sandbox.killed, 'a non-reused sandbox is killed after the run'
+
+
+class _FakeFlooSandboxRun:
+    """A Floo sandbox that records staged files and the command it was asked to run."""
+
+    def __init__(self) -> None:
+        self.written: dict[str, bytes] = {}
+        self.directories: list[str] = []
+        self.removed: list[str] = []
+        self.command: tuple[str, ...] | None = None
+        self.exec_kwargs: dict[str, Any] = {}
+        self.create_kwargs: dict[str, Any] = {}
+        self.terminated = False
+        self.filesystem = SimpleNamespace(
+            make_directory=SimpleNamespace(aio=self._make_directory),
+            write_bytes=SimpleNamespace(aio=self._write_bytes),
+            remove=SimpleNamespace(aio=self._remove),
+        )
+        self.terminate = SimpleNamespace(aio=self._terminate)
+
+    async def _make_directory(self, path: str) -> None:
+        self.directories.append(path)
+
+    async def _write_bytes(self, data: bytes, path: str) -> None:
+        self.written[path] = data
+
+    async def _remove(self, path: str, recursive: bool = False) -> None:
+        self.removed.append(path)
+
+    async def _terminate(self) -> None:
+        self.terminated = True
+
+    def exec(self, *command: str, **kwargs: Any) -> Any:
+        """Record the argv and hand back a finished process, like the SDK does."""
+        self.command = command
+        self.exec_kwargs = kwargs
+        return SimpleNamespace(
+            stdout=SimpleNamespace(read=SimpleNamespace(aio=_returning('hello\n'))),
+            stderr=SimpleNamespace(read=SimpleNamespace(aio=_returning('warned\n'))),
+            wait=SimpleNamespace(aio=_returning(0)),
+        )
+
+
+def _fake_floo_sdk(sandbox: _FakeFlooSandboxRun) -> Any:
+    """Build the floo_sandbox module surface the executor calls."""
+
+    async def create(**kwargs: Any) -> _FakeFlooSandboxRun:
+        sandbox.create_kwargs = kwargs
+        return sandbox
+
+    return SimpleNamespace(
+        App=SimpleNamespace(lookup=SimpleNamespace(aio=_returning(SimpleNamespace(name='app')))),
+        Sandbox=SimpleNamespace(create=SimpleNamespace(aio=create)),
+        Image=SimpleNamespace(debian_slim=lambda: 'debian-slim', from_registry=lambda tag: tag),
+    )
+
+
+async def test_floo_run_stages_and_executes(runnable_skill: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The whole skill folder is staged and the script runs from its own directory."""
+    sandbox = _FakeFlooSandboxRun()
+    monkeypatch.setattr(floo_module, '_require_floo_sandbox', lambda: _fake_floo_sdk(sandbox))
+    executor = FlooSandboxScriptExecutor(workdir='/workspace/skills')
+
+    output = await executor.run(_script_in(runnable_skill, 'scripts/run.py'), {'query': 'x', 'verbose': True})
+
+    assert set(sandbox.written) == {
+        '/workspace/skills/SKILL.md',
+        '/workspace/skills/resources/data.json',
+        '/workspace/skills/scripts/run.py',
+        '/workspace/skills/scripts/go.sh',
+    }
+    assert '/workspace/skills/scripts' in sandbox.directories
+    assert '/workspace/skills/resources' in sandbox.directories
+    assert sandbox.create_kwargs['image'] == 'debian-slim'
+    assert sandbox.command == ('python3', '/workspace/skills/scripts/run.py', '--query', 'x', '--verbose')
+    assert sandbox.exec_kwargs['workdir'] == '/workspace/skills/scripts'
+    assert sandbox.exec_kwargs['timeout'] == executor.timeout
+    assert output == 'hello\n\n\nStderr:\nwarned'
+    assert sandbox.terminated, 'a non-reused sandbox is terminated after the run'
 
 
 def _returning(value: Any) -> Any:
