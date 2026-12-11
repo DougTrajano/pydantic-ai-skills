@@ -22,26 +22,23 @@ paying for space in the prompt.
 
 ## How This Relates to `pydantic-ai-harness`
 
-[`pydantic-ai-harness`](https://github.com/pydantic/pydantic-ai-harness) ships a `Skills` capability
-that reads `SKILL.md` packages from local directories and turns each into a deferred Pydantic AI
-capability. It stops there by design — it
-[does not enumerate, read, or execute bundled files](https://github.com/pydantic/pydantic-ai-harness/tree/main/pydantic_ai_harness/skills),
-and it has no notion of a remote source.
+[`pydantic-ai-harness`](https://github.com/pydantic/pydantic-ai-harness) loads local `SKILL.md`
+packages as deferred Pydantic AI capabilities. Recent versions can also read bundled text files
+with `Skills(..., read_files=True)`. When a skill is in the run's workspace, harness resolves
+`${SKILL_DIR}` and `${CLAUDE_SKILL_DIR}` there. An agent with `Shell` can run scripts in that
+workspace, but `Skills` does not execute scripts itself. See
+[harness's bundled files documentation](https://github.com/pydantic/pydantic-ai/blob/main/docs/harness/skills.md#bundled-files).
 
-`pydantic-ai-skills` is the companion that fills those gaps. It **requires harness and delegates to
-it**, so `SKILL.md` parsing, validation, the catalog and instruction rendering are all upstream's,
-and adds:
+`pydantic-ai-skills` builds on harness for discovery, validation, and instruction rendering. It adds:
 
-- **Remote registries** — Git and S3 sources, with composition (filter, prefix, rename, merge).
-- **Bundled files** — `read_skill_resource` and `run_skill_script`, so a skill that ships a
-  reference document or a script (including those in
-  [Anthropic's skills repository](https://github.com/anthropics/skills)) runs as written.
-- **Sandboxed execution** — keep untrusted scripts off the host.
-- **`${SKILL_DIR}` resolution** — harness leaves the placeholder in place; this substitutes the path.
-- **Programmatic skills** — skills defined in Python, in the same catalog.
+- **Remote registries**: load skills from Git or S3, and filter, prefix, rename, or merge them.
+- **Skill-scoped file tools**: read resources with `read_skill_resource` and run scripts with
+  `run_skill_script`, without giving the agent a general-purpose shell. The script executor is
+  pluggable and can run in a sandbox.
+- **Programmatic skills**: put skills defined in Python in the same catalog.
 
-If your skills are instructions and nothing else, use harness directly — it is a smaller dependency
-and identical behaviour. Feature-by-feature:
+For local skills that only need instructions and text references, use harness directly. For a
+feature-by-feature breakdown, see the
 [comparison](https://dougtrajano.github.io/pydantic-ai-skills/comparison/).
 
 > **Upgrading from v1?** v2 is a clean break: `SkillsToolset`, `SkillsDirectory`, `reload()` and the
