@@ -12,6 +12,104 @@ for the next run.
 > dependency from 2026-09 onwards — see `.claude/commands/upstream-watch.md` for the
 > surface to check. Past entries are left as the record of what was known at the time.
 
+## 2026-12-12
+
+- **pydantic/pydantic-ai**: checked through `v2.81.0` (tagged 2026-12-11, commit `11efbf6`).
+  Reviewed `v2.80.0`–`v2.81.0` (two releases). `v1.107.12`, the `v1.x` backport tagged the same
+  day as `v2.80.0`, was skipped per this routine's scope (`pyproject.toml` declares
+  `pydantic-ai-slim>=2.38`, not a `v1.x` configuration); no `clai2-bleeding` or other
+  pre-release tag was re-cut in this window. Also checked `main` at commit `59aacf8`
+  (2026-12-12), one commit past `v2.81.0` (`#17608`, redacting a header value in a connection-
+  error message — unrelated to anything this package touches).
+- **pydantic-ai-harness**: checked through PyPI `0.81.0` (shipped alongside `pydantic-ai`
+  `v2.81.0`, confirmed by `pip show` in the latest-release test environment below). `skills/`
+  diff `v2.79.0`→`main`: **1 file changed, `README.md` only** (`git diff --stat`) — adds a link
+  to a new "Why the workspace is a separate capability" doc page and a "Telemetry" section
+  documenting `Skills`' `ArtifactScanner` spans and start-of-run `UserWarning`, both prose for
+  already-existing behavior. `_capability.py`, `_loader.py`, `_toolset.py`, and `__init__.py`
+  are **byte-for-byte unchanged** `v2.79.0`→`main`, confirmed directly by `git diff --stat`
+  listing only the one README path. This settles the harness side on its own: nothing in
+  `Skills.__init__`, `Skills.apply()`/`for_run()`, or the leaf shape changed.
+- **Verdict**: No action needed. Both `v2.80.0` and `v2.81.0` are large releases (security
+  advisories, Pax/CLI work, new model providers, durable-execution and realtime features), but
+  none of it reaches this package's surface — checked by diffing the actual source for every
+  path this routine's §3 names between `v2.79.0` and `main` (a superset of both tagged
+  releases), not by trusting the release notes' summaries alone.
+
+  **Private-symbol surface** (`tests/test_pydantic_ai_compat.py`'s tripwire): `_griffe.py` has
+  **zero diff** `v2.79.0`→`main` — `doc_descriptions` untouched again. `_function_schema.py`
+  also has **zero diff** — `function_schema()`'s signature and `FunctionSchema`'s fields this
+  package reads (`.description`, `.takes_ctx`, `.call()`) are unaffected. `_utils.py` gained
+  `is_youtube_url`/`_comparable_http_host`/`_on_any_host` (refactoring `is_provider_file_url`
+  to share host-comparison logic, part of `v2.80.0`'s GHSA-hhg5 fix for client-submitted
+  provider-storage file URLs) plus `dataclass_setstate`, `user_cache_dir`, `atomic_write_bytes`
+  (new, unrelated helpers) — confirmed by `grep`ping the full diff for `is_async_callable` and
+  `run_in_executor`, this package's only two imports from the module ([local.py](../pydantic_ai_skills/local.py)):
+  **zero matches**, both untouched. `tools.py`'s `GenerateToolJsonSchema.enum_schema` gained a
+  new branch for enums that mix in the new `UseAsRubric` (unreleased — confirmed absent from
+  both `v2.80.0` and `v2.81.0` via `git show <tag>:... | grep -c UseAsRubric`, present only on
+  `main`), but it only fires `if issubclass(enum_cls, UseAsRubric)`; `grep -rn UseAsRubric
+  pydantic_ai_skills/ tests/` finds nothing, so this package's own `schema_generator` usage
+  (`GenerateToolJsonSchema` passed as a plain default in [types.py](../pydantic_ai_skills/types.py), never
+  subclassed) never reaches that branch. `ToolAnnotations` gained a new `model_facing: bool |
+  None = None` field — additive with a safe default; this package's tools don't set
+  `annotations=` on anything it registers.
+
+  **`AbstractCapability`/`AbstractToolset`/`RunContext`**: confirmed by `grep`ping the diffs
+  directly for the exact method names, not by reading the surrounding prose — `def apply`,
+  `def visit_and_replace`, `def get_toolset`, and `def combine` have **zero matches** in the
+  `capabilities/abstract.py`/`toolsets/abstract.py` diff `v2.79.0`→`main`; the three hooks
+  [capability.py](../pydantic_ai_skills/capability.py)'s `SkillsCapability` overrides, and the `combine()` path
+  `_resolve_duplicates` calls on an id collision, are all untouched. `toolsets/abstract.py`
+  itself has zero diff. `capabilities/abstract.py`'s real changes are a new `telemetry_namespace`
+  ClassVar + `__init_subclass__` validator (no-op unless a subclass sets it in its own
+  `__dict__`; `SkillsCapability` doesn't), a new `process_history` lifecycle hook with its own
+  `_before_model_request_step` dispatcher (additive, default no-op, and
+  `SkillsCapability` doesn't override it), compaction-scoping helpers
+  (`_handles_compaction_for`/`_serves_compaction_for`/`_held_capabilities`, for
+  `RunContext.request_compaction`'s new `capability=`/`fallback=` parameters —
+  `SkillsCapability` doesn't override `compact_history` either), and `_no_more_trusted` (lowers
+  a merged duplicate's authority to the least-trusted of what it merged — only reachable when
+  two capabilities share an `id` and `combine()`, which `SkillsCapability` doesn't override, is
+  called). `_run_context.py`'s 234-line diff (`attributed_to`, `_dispatched_capability`,
+  `user_id`, `instrumentation`, `durability`, `swap_current_run_context`, `_model_call_args`)
+  is new, additive `RunContext` surface for telemetry, durability adapters, and
+  realtime-refresh edge cases — `grep`ping the diff for `active_capability_ids`, the one
+  member [_toolset.py](../pydantic_ai_skills/_toolset.py)'s `require_loaded` gate reads, finds **zero matches**;
+  confirmed unchanged by reading its definition directly, still at line 799. Most of this
+  `_run_context.py`/`tools.py` diff (`attributed_to`, `UseAsRubric`, `user_id`,
+  `_dispatched_capability`) is unreleased as of `v2.81.0` — confirmed by diffing `v2.81.0`→`main`
+  separately and checking each new symbol against both tags directly — so it was reviewed now
+  rather than left for next week.
+
+  **Security advisories in `v2.80.0`, checked by name against this package's imports**: the
+  four advisories (`PlaywrightBrowser`/`CDPBrowser` internal-network reach, MCP App tool
+  arguments leaking to chat frontends, `CodeMode`/deferred-tool-result files reaching
+  local-network URLs or provider storage, and client-submitted provider-storage file URLs) are
+  all in capabilities and tools this package doesn't wrap — confirmed by `grep -rn
+  'PlaywrightBrowser\|CDPBrowser\|CodeMode\|MCP App'  pydantic_ai_skills/`: zero matches. The
+  fourth (GHSA-hhg5, the `is_provider_file_url`/`is_youtube_url` refactor above) is the only one
+  that touched a file this package imports from (`_utils.py`), and even that only adds new,
+  unrelated exported functions alongside the two this package actually uses.
+
+  **Version floor and Python support**: `requires-python` is unchanged (`>=3.11`) in both
+  `pydantic_ai_slim/pyproject.toml` and `src/pydantic_ai_harness/pyproject.toml` on `main`; this
+  package's declared `>=3.10` still resolves correctly. `src/pydantic_ai_harness/pyproject.toml`'s
+  only dependency-table change in this window caps `absurd-sdk` tighter (`<1` → `<0.6`), unrelated
+  to `pydantic-ai-slim`. No reason to move the floor.
+
+  **Empirically verified, not just read**: `pip install -e ".[test,git,s3,dev]"` picked up
+  `pydantic-ai-slim==2.81.0` / `pydantic-ai-harness==0.81.0` (latest); `pytest` — 359 passed;
+  `pre-commit run --all-files` (ruff, ruff-format, mypy) — all green. Separately, in a clean
+  venv at the declared floor (`pydantic-ai-harness[skills]==0.28.1`,
+  `pydantic-ai-slim==2.38.0`, installed fresh rather than downgraded in place): `pytest` — 357
+  passed, 2 skipped, identical to every prior entry back to 2026-10-16.
+
+  Nothing in `v2.80.0`/`v2.81.0` touches the Agent Skills surface beyond the harness `skills/`
+  README prose above — the bulk of both releases is Pax/CLI, new model providers and
+  durable-execution/realtime work, none of which this package depends on or could use (out of
+  scope per this routine's own list). No issue filed; nothing to act on.
+
 ## 2026-12-05
 
 - **pydantic/pydantic-ai**: checked through `v2.79.0` (tagged 2026-12-04). Reviewed
