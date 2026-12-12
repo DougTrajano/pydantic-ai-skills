@@ -30,6 +30,7 @@ Some features depend on additional packages. Install the matching extra:
 | Extra | Install | Enables |
 | --- | --- | --- |
 | `opensandbox` | `pip install "pydantic-ai-skills[opensandbox]"` | `OpenSandboxScriptExecutor` — run skill scripts in a container |
+| `floo` | `pip install "pydantic-ai-skills[floo]"` | `FlooSandboxScriptExecutor` — run skill scripts in a Floo micro-VM sandbox |
 | `localsandbox` | `pip install "pydantic-ai-skills[localsandbox]"` | `LocalSandboxScriptExecutor` — run skill scripts in a virtual filesystem (Python 3.12+) |
 | `git` | `pip install "pydantic-ai-skills[git]"` | `GitSkillsRegistry` — load skills from Git repositories |
 | `s3` | `pip install "pydantic-ai-skills[s3]"` | `S3SkillsRegistry` — load skills from S3 buckets |

@@ -74,6 +74,9 @@ s3 = [
 opensandbox = [
     "opensandbox>=0.1.15",
 ]
+floo = [
+    "floo-sandbox>=0.2.0",
+]
 localsandbox = [
     # localsandbox requires Python >=3.12 while this project supports >=3.10, so
     # the marker keeps the extra resolvable on 3.10/3.11 (where it installs

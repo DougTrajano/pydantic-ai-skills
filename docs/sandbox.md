@@ -52,9 +52,9 @@ Without it, scripts from a cloned repo or a synced bucket run as local subproces
     gone. Setting it once on the capability means a source added later cannot quietly default back to
     host execution. See [Migrating from v1](migration-v2.md#script-executors).
 
-## Two bundled implementations
+## Three bundled implementations
 
-Both ship with the package and are exported from `pydantic_ai_skills`. The provider SDKs are imported lazily — exactly like `GitSkillsRegistry` and `S3SkillsRegistry` — so importing them never requires an extra to be installed; you only need the extra when you actually run a script.
+All three ship with the package and are exported from `pydantic_ai_skills`. The provider SDKs are imported lazily — exactly like `GitSkillsRegistry` and `S3SkillsRegistry` — so importing them never requires an extra to be installed; you only need the extra when you actually run a script.
 
 Runnable agent examples live in [`examples/`](https://github.com/DougTrajano/pydantic-ai-skills/tree/main/examples):
 
@@ -64,13 +64,13 @@ python -m examples.sandbox_localsandbox
 
 Ask the running agent something like *"which region had the highest revenue?"* — the bundled `data-analysis` skill answers it by executing a real aggregation script inside the sandbox, with byte-identical output to running it on the host.
 
-Both stage the **whole skill folder** into the sandbox — `SKILL.md`, `resources/`, `scripts/` and anything else — and run the script with its own directory as the working directory, so sibling modules, `../resources/data.json` and bundled data files resolve exactly as they do locally. Both return output in the same format as local execution, so switching backends does not change what the model sees.
+All three stage the **whole skill folder** into the sandbox — `SKILL.md`, `resources/`, `scripts/` and anything else — and run the script with its own directory as the working directory, so sibling modules, `../resources/data.json` and bundled data files resolve exactly as they do locally. All three return output in the same format as local execution, so switching backends does not change what the model sees.
 
 Symlinks that resolve outside the skill folder are skipped with a warning during staging. Indexing already rejects them, but staging re-walks the folder, and following such a link would copy an arbitrary host file *into* the sandbox where the script could read it back out.
 
 ### OpenSandbox — container isolation
 
-[OpenSandbox](https://github.com/opensandbox-group/OpenSandbox) runs each script in a container. Strongest isolation of the two, and a full CPython environment with real third-party packages.
+[OpenSandbox](https://github.com/opensandbox-group/OpenSandbox) runs each script in a container. Strong isolation, and a full CPython environment with real third-party packages.
 
 ```bash
 pip install "pydantic-ai-skills[opensandbox]"
@@ -93,6 +93,26 @@ executor = OpenSandboxScriptExecutor(
 )
 capability = SkillsCapability("./skills", script_executor=executor)
 ```
+
+### Floo — micro-VM sandbox, no server to run
+
+[Floo](https://getfloo.com) runs each script in an isolated micro-VM sandbox. The skill's files live in a workspace that needs no machine; a machine attaches only while a command runs, so you get a full CPython environment without running or reaching a sandbox server yourself.
+
+```bash
+pip install "pydantic-ai-skills[floo]"
+export FLOO_API_KEY=<your-api-key>
+```
+
+```python
+from pydantic_ai_skills import FlooSandboxScriptExecutor, SkillsCapability
+
+executor = FlooSandboxScriptExecutor(
+    timeout=30,
+)
+capability = SkillsCapability("./skills", script_executor=executor)
+```
+
+By default the sandbox uses Floo's Debian slim image with CPython; pass `image="python:3.12-slim"` (any registry tag) to run on a different image, and `app_name=` to group sandboxes under a different Floo app. The API key comes from `FLOO_API_KEY` (or `api_key=`).
 
 ### LocalSandbox — no container runtime
 
@@ -127,7 +147,7 @@ Limitations to weigh: Pyodide ships a subset of the ecosystem, so scripts import
 
 ## Lifecycle
 
-Both executors create a **fresh sandbox per script run** and tear it down afterwards, so one skill invocation cannot observe another's state. Sandbox startup is not free, so both accept `reuse_sandbox=True` to keep a single sandbox warm across runs:
+All three executors create a **fresh sandbox per script run** and tear it down afterwards, so one skill invocation cannot observe another's state. Sandbox startup is not free, so all three accept `reuse_sandbox=True` to keep a single sandbox warm across runs:
 
 ```python
 executor = OpenSandboxScriptExecutor(reuse_sandbox=True)
@@ -147,7 +167,7 @@ The protocol is deliberately small, so adding a backend is mostly plumbing:
 4. Execute with the script's own directory as the working directory, so relative paths behave as they do locally, and collect stdout, stderr and the exit code.
 5. Format with `LocalSkillScriptExecutor._format_output(stdout_chunks, stderr_chunks, exit_code)` so the returned string matches local execution.
 
-Follow the optional-dependency pattern used by both examples: import the SDK lazily inside a helper and raise an `ImportError` naming the extra that provides it.
+Follow the optional-dependency pattern used by the bundled examples: import the SDK lazily inside a helper and raise an `ImportError` naming the extra that provides it.
 
 ## See also
 

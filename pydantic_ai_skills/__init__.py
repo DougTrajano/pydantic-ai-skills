@@ -28,6 +28,7 @@ Key components:
 - [`CallableSkillScriptExecutor`][pydantic_ai_skills.CallableSkillScriptExecutor]: Wrap callables as script executors
 - [`OpenSandboxScriptExecutor`][pydantic_ai_skills.OpenSandboxScriptExecutor]: Run scripts in an OpenSandbox container
 - [`LocalSandboxScriptExecutor`][pydantic_ai_skills.LocalSandboxScriptExecutor]: Run scripts in a LocalSandbox virtual filesystem
+- [`FlooSandboxScriptExecutor`][pydantic_ai_skills.FlooSandboxScriptExecutor]: Run scripts in a Floo micro-VM sandbox
 
 Example:
     ```python
@@ -72,7 +73,11 @@ from pydantic_ai_skills.registries import (
     S3SkillsRegistry,
     SkillRegistry,
 )
-from pydantic_ai_skills.sandboxes import LocalSandboxScriptExecutor, OpenSandboxScriptExecutor
+from pydantic_ai_skills.sandboxes import (
+    FlooSandboxScriptExecutor,
+    LocalSandboxScriptExecutor,
+    OpenSandboxScriptExecutor,
+)
 from pydantic_ai_skills.types import Skill, SkillResource, SkillScript, SkillWrapper, skill
 
 __all__ = [
@@ -91,6 +96,7 @@ __all__ = [
     # Sandbox executors
     'OpenSandboxScriptExecutor',
     'LocalSandboxScriptExecutor',
+    'FlooSandboxScriptExecutor',
     # Types
     'Skill',
     'SkillWrapper',
