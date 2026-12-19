@@ -12,6 +12,128 @@ for the next run.
 > dependency from 2026-09 onwards — see `.claude/commands/upstream-watch.md` for the
 > surface to check. Past entries are left as the record of what was known at the time.
 
+## 2026-12-19
+
+- **pydantic/pydantic-ai**: checked through `v2.82.0` (tagged 2026-12-16, commit confirmed via
+  `git fetch --depth 1 origin tag v2.82.0`). Reviewed `v2.81.0`–`v2.82.0` (one release in this
+  window). No `v1.x` backport or new pre-release tag appeared since the prior entry's
+  `v1.107.12`/`clai2-bleeding`. Also checked `main` at commit `8a81d0c`
+  (2026-12-19), one commit past `v2.82.0` — `#18704` ("Scope `resolve_model_settings` to a
+  run's own steps, reset model-chosen `force_download` in output values, and fix Pax
+  launch-folder dotenv loading"), confirmed unrelated to anything this routine tracks by its
+  own file list (`resolve_model_settings`, output-value `force_download`, and Pax's `.env`
+  loading — none of `_function_schema`/`_griffe`/`_utils`/`capabilities`/`toolsets`/
+  `_run_context`/`skills/` appear in its diff).
+- **pydantic-ai-harness**: checked through PyPI `0.82.0` (shipped alongside `pydantic-ai`
+  `v2.82.0`, confirmed by `pip show` in the latest-release test environment below). `skills/`
+  diff `v2.81.0`→`v2.82.0` is **not** empty this week — 5 files, 321 insertions / 70
+  deletions (`README.md`, `_capability.py`, `_loader.py`, a new `_parts.py`, `_toolset.py`),
+  read in full rather than skimmed — see verdict. One further commit lands this same change
+  on `main` past `v2.82.0` (confirmed by `git diff v2.82.0 main -- src/pydantic_ai_harness/.../skills/`
+  showing a slightly larger diff, 603/137, against the prior entry's `v2.81.0`
+  checked-through point — the extra lines are the same feature settling further, not a second
+  one), so nothing on `main` past the tag needed separate review.
+- **Verdict**: No action needed. Harness shipped a substantial new feature in `v2.82.0` —
+  "skills from the user's files" — but it is gated entirely behind workspace authority levels
+  and a `Coder`-only discovery flag that this package's own usage never reaches, confirmed by
+  reading the mechanism directly (not assumed from the size of the diff) and by running the
+  full suite at both ends of the supported range.
+
+  **The new feature, read in full**: `Skills` now lists a skill at `'user'` [authority]
+  (such as one in a repository the operator doesn't control) in the conversation itself,
+  not only via the existing `list_skills`/`load_skill` tools for below-`'operator'` skills.
+  A new `before_model_request` hook on `Skills` enqueues a `SkillListingPart` (a new
+  `DataCapabilityPart` subclass, in the new `skills/_parts.py` module) for each `'user'`-level
+  skill once per conversation, and `load_skill`'s own handler (`_toolset.py`) now enqueues a
+  matching `SkillPart` with the skill's instructions right after the tool result, both framed
+  as data attributed to the user's file rather than the operator's instructions or a tool
+  result. `_loader.py` gained a parallel, unrelated addition: a `DiscoveryBudget` type and
+  `confine_to_working_dir`/`budget` fields on the private `_SkillSource`, used only by a new
+  `Skills._bundled()` classmethod (confined-and-limited discovery for `Coder`'s own bundled
+  skills, not something `Skills.__init__` — the only constructor this package calls — can
+  reach). `README.md`'s diff documents both: the renamed `authority` mapping parameter on
+  `AuthorityWorkspace` (replacing `path_authority`) and the new "Skills from the user's files"
+  section.
+
+  **Why this package is unaffected, verified mechanically, not asserted**: `grep -rn
+  'path_authority\|AuthorityWorkspace' pydantic_ai_skills/ tests/ docs/` finds nothing — this
+  package never constructs an `AuthorityWorkspace` itself, so the parameter rename doesn't
+  reach it. The decisive fact is `AGENTS.md`'s own documented invariant, re-confirmed by
+  reading `capability.py` directly: `SkillsCapability._build_harness_skills` always passes an
+  explicit `workspace=LocalWorkspaceBackend(Path.cwd())` to every `Skills(...)` it builds, never
+  `None`. Harness's `skill_source()` (the renamed, now-`WorkspaceSource`-returning successor to
+  the old `_skill_authority()`) wraps that per-skill directory as `AuthorityWorkspace(workspace,
+  authority={directory: 'operator'})` before computing authority — an explicit map entry for the
+  skill's own directory, unconditionally forcing `'operator'`, exactly like the old
+  `authority='operator', path_authority={directory: 'operator'}` call it replaces. So every skill
+  this package indexes is always at `'operator'` authority, exactly as every prior entry back to
+  2026-11-28 already established, and both new code paths — the `'user'`-authority listing
+  machinery and `Coder`'s `confine_to_working_dir`/`budget` bundled-discovery limits — are gated
+  behind conditions (`authority != 'operator'`, `is_bundled_default()`) this package's own
+  construction path never satisfies. `Skills.__init__`'s public signature is unchanged
+  (`directories` positional, `include`/`exclude` keyword-only, same parameter names and
+  defaults, including `missing_directories='skip'`/`duplicate_names='error'` from the
+  2026-11-28 entry); confirmed by reading both overloads and the implementation directly on
+  `main`. The `_Skill` leaf shape (`id`, `description`, `get_instructions()`) is unchanged; the
+  one addition, a private `_id_is_content()` method, is inert for a capability this package
+  re-emits rather than subclasses. `UntrustedSkills` gained a `user_sources` field with a safe
+  `{}` default, reached only through the `list_skills`/`load_skill` toolset this package's
+  always-`'operator'` skills never trigger (`_offers_untrusted` stays `False`).
+
+  **Private-symbol surface** (`tests/test_pydantic_ai_compat.py`'s tripwire): `_griffe.py` has
+  **zero diff** `v2.81.0`→`main` — `doc_descriptions` untouched again. `_function_schema.py`
+  changed substantially (new `secret_bytes_modes`/`computed_parameter_serializers` fields and a
+  `deepcopy`/`Mapping` import, part of the `Json`/secret-parameter round-trip work), but
+  `function_schema()`'s own signature gained only one new keyword with a safe default
+  (`resets_file_url_force_download: bool = True`) — confirmed by reading the `def` line
+  directly — and every one of this package's four call sites in
+  [types.py](../pydantic_ai_skills/types.py) passes only `schema_generator`, `takes_ctx`,
+  `docstring_format`, `require_parameter_descriptions`, all as keywords, none of which moved.
+  `FunctionSchema.description`/`.takes_ctx`/`.call()` — the three members this package actually
+  reads — are byte-for-byte unchanged (confirmed by reading each definition directly, not
+  inferred from the diff hunk). `_utils.py`'s diff (184 lines) adds `strip_markdown_fences`'s
+  new `allow_partial` keyword, `json_nesting_exceeds`, `is_youtube_url`, `_comparable_http_host`,
+  `_on_any_host`, and `redact_url` — all new or additively-changed functions; `grep`ping the
+  diff for `is_async_callable`/`run_in_executor`, this package's only two imports from the
+  module ([local.py](../pydantic_ai_skills/local.py)), finds **zero matches**, both untouched.
+  `tools.py`'s diff only touches `GenerateToolJsonSchema.enum_schema`'s internals (an alias
+  docstring comment and unrelated branches); the class itself, and the `if TYPE_CHECKING: from
+  .tools import DocstringFormat` re-export [types.py](../pydantic_ai_skills/types.py)'s
+  `TYPE_CHECKING`-only annotation relies on, are both still present, confirmed by reading them
+  directly rather than relying on `pytest` alone.
+
+  **`AbstractCapability`/`AbstractToolset`/`RunContext`**: `capabilities/abstract.py` has a
+  766-line diff and `_run_context.py` an 821-line diff in this window — both driven by a large,
+  unrelated durable-execution/Pax rework (new `DurableTraits`, replay-patch machinery,
+  `_can_wrap_model`/`_can_wrap_toolset`/`_gate_wording`/`_needs_replay_patch` and friends).
+  Confirmed by `grep`ping both diffs directly for the exact method names, not the surrounding
+  prose: `def apply`, `def visit_and_replace`, and `def get_toolset` have **zero matches** —
+  the three hooks [capability.py](../pydantic_ai_skills/capability.py)'s `SkillsCapability`
+  overrides are untouched. `active_capability_ids` — the one `RunContext` member
+  [_toolset.py](../pydantic_ai_skills/_toolset.py)'s `require_loaded` gate reads — also has
+  **zero matches** in the `_run_context.py` diff, confirmed directly. `toolsets/abstract.py`'s
+  36-line diff adds two new `ClassVar[bool]` fields (`_telemetry_internal`, `_executes_tools`)
+  with safe defaults that neither `SkillFilesToolset` nor `CapabilityOwnedToolset` sets or
+  needs to — `grep`ping the diff for `def `/`class ` definitions outside those two additions
+  finds nothing else.
+
+  **Version floor and Python support**: `requires-python` is unchanged (`>=3.11`) in both
+  `pydantic_ai_slim/pyproject.toml` and `src/pydantic_ai_harness/pyproject.toml` on `main`;
+  this package's declared `>=3.10` still resolves correctly. No reason to move the floor.
+
+  **Empirically verified, not just read**: `pip install -e ".[test,git,s3,dev]"` picked up
+  `pydantic-ai-slim==2.82.0` / `pydantic-ai-harness==0.82.0` (latest); `pytest` — 359 passed;
+  `pre-commit run --all-files` (ruff, ruff-format, mypy) — all green. Separately, in a clean
+  venv at the declared floor (`pydantic-ai-harness[skills]==0.28.1`,
+  `pydantic-ai-slim==2.38.0`, installed fresh rather than downgraded in place): `pytest` — 357
+  passed, 2 skipped, identical to every prior entry back to 2026-10-16.
+
+  Nothing in `v2.82.0` reaches this package's own behavior: the one new feature with real
+  surface area in the `skills/` module this routine tracks (`'user'`-authority listings) is
+  mechanically unreachable from `SkillsCapability`'s always-`'operator'`, always-explicit-
+  `workspace=` construction path, confirmed by reading `skill_source()`'s wrapping logic
+  directly rather than assuming the authority model held. No issue filed; nothing to act on.
+
 ## 2026-12-12
 
 - **pydantic/pydantic-ai**: checked through `v2.81.0` (tagged 2026-12-11, commit `11efbf6`).
