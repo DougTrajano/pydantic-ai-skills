@@ -164,10 +164,11 @@ examples.
 
 `tests/test_harness_compat.py` pins the `pydantic-ai-harness` behaviour this package depends on —
 that `Skills.apply()` yields `Capability` leaves, that a leaf's id is its directory name, that
-instructions come back as plain strings, and that bundled files are *not* loaded. harness is on 0.x
-and documents that its API may change between minor releases, so keep this file in sync with what
-`capability.py` actually relies on. The same applies to `tests/test_pydantic_ai_compat.py` for the
-private pydantic-ai symbols.
+instructions come back as plain strings, and that bundled files are *not* loaded. harness reached 1.0
+at `pydantic-ai` `v2.84.0` and now follows semver — breaking changes land only in a harness major
+release, with a deprecation warning first — so keep this file in sync with what `capability.py`
+actually relies on. The same applies to `tests/test_pydantic_ai_compat.py` for the private
+pydantic-ai symbols.
 
 ## Pull Request Process
 

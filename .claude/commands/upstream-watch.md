@@ -15,8 +15,14 @@ can break this package without any change here. It holds two things we depend on
   public `Skills` class. The standalone `pydantic/pydantic-ai-harness` repository is
   **archived**; harness is developed, tagged and released from `pydantic/pydantic-ai` and
   still ships to PyPI as `pydantic-ai-harness`. Do not query the archived repo — its
-  releases stop at `v0.36.0`. Harness stays on `0.x`, so its API may change between minor
-  releases.
+  releases stop at `v0.36.0`. Harness reached **1.0** at `pydantic-ai` `v2.84.0`
+  (2026-12-22, PRs #18583/#19653) and now follows
+  [Pydantic AI's version policy](https://ai.pydantic.dev/version-policy/): no intentional
+  breaking change in a minor release, and a deprecated name keeps working with a
+  `HarnessDeprecationWarning` until the next harness *major*. Before 1.0, `0.x` signalled
+  API stability rather than maturity and could break between minors with only a
+  deprecation warning "where practical" — keep that distinction in mind when reading an
+  entry in `.github/upstream-watch.md` dated before 2026-12-26.
 
 This routine is the standing review that catches both. It produces one entry in
 `.github/upstream-watch.md` and, when action is needed, the issue or PR that fixes it.
@@ -31,15 +37,29 @@ date for the new entry heading.
 
 ## 2. Collect the releases
 
-Harness and pydantic-ai release together: a `pydantic-ai` release `v2.N.P` ships
-`pydantic-ai-harness` `0.N.P` (the harness minor and patch follow pydantic-ai's). So the
-`pydantic-ai` release notes are the single changelog for both. Harness PRs carry the
-`pkg:harness` label; core PRs carry `pkg:core`.
+Harness and pydantic-ai release together, but the version mapping changed at harness 1.0.
+Before `pydantic-ai` `v2.84.0`, a `pydantic-ai` release `v2.N.P` shipped `pydantic-ai-harness`
+`0.N.P` (the harness minor and patch followed pydantic-ai's directly). From `v2.84.0` on,
+harness (and Pax) use `1.N.P`, where `N = <pydantic-ai minor> - 84`: harness `1.0.0` shipped
+with `v2.84.0`, so harness `1.1.0` will ship with `v2.85.0`, and so on
+(`src/pydantic_ai_harness/pyproject.toml`'s `format-jinja` comment spells out the offset).
+Either way, the `pydantic-ai` release notes are the single changelog for both. Harness PRs
+carry the `pkg:harness` label; core PRs carry `pkg:core`.
+
+A plain `gh release` or `gh pr` subcommand uses GitHub's GraphQL API, which some
+environments running this routine (including Claude Code Remote sessions) refuse; prefer
+the REST equivalents, which work everywhere `gh` does:
 
 ```bash
-gh release list --repo pydantic/pydantic-ai --limit 40
-gh release view <tag> --repo pydantic/pydantic-ai
+gh api repos/pydantic/pydantic-ai/releases --paginate -q '.[] | [.tag_name, .published_at, .prerelease] | @tsv'
+gh api repos/pydantic/pydantic-ai/releases/tags/<tag>
 ```
+
+If `gh api` itself is refused for an unattached public repository, `add_repo` (read access)
+plus `WebFetch` against `https://github.com/pydantic/pydantic-ai/releases` and
+`.../releases/tag/<tag>` works as a fallback — `WebFetch` paraphrases rather than quoting a
+long release body verbatim, so for the Compatibility Notes section ask it to quote short
+excerpts with PR numbers rather than the whole section at once.
 
 Everything newer than the lower bound is in scope. Skip the `v1.x` backport line
 (`pyproject.toml` declares `pydantic-ai-slim>=2.38`, so v1 is not a supported
@@ -219,8 +239,9 @@ top entry, following the existing format exactly:
 
 - **pydantic/pydantic-ai**: checked through `<tag>` (published `<date>`), reviewed `<range>`,
   and the `main` commit reviewed (`<sha>`, `<date>`)
-- **pydantic-ai-harness**: the PyPI version checked through (`0.N.P`, which matches
-  `pydantic-ai` `v2.N.P`), and the `skills/` diff result
+- **pydantic-ai-harness**: the PyPI version checked through (`0.N.P` matching `pydantic-ai`
+  `v2.N.P` for a release before `v2.84.0`; `1.N.P` matching `v2.(84+N).P` from `v2.84.0` on —
+  see section 2), and the `skills/` diff result
 - **Verdict**: what you concluded and *why*, naming the specific releases, PR numbers, and
   symbols you checked.
 
