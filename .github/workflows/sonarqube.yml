@@ -87,7 +87,7 @@ jobs:
 
       - name: SonarCloud Scan (PR)
         if: github.event.workflow_run.event == 'pull_request' && steps.pr_meta.outputs.pr_number != ''
-        uses: SonarSource/sonarqube-scan-action@v8
+        uses: SonarSource/sonarqube-scan-action@v9
         env:
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
         with:
@@ -98,6 +98,6 @@ jobs:
 
       - name: SonarCloud Scan (push to main)
         if: github.event.workflow_run.event == 'push'
-        uses: SonarSource/sonarqube-scan-action@v8
+        uses: SonarSource/sonarqube-scan-action@v9
         env:
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
